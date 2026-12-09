@@ -89,21 +89,32 @@ router.get("/student/enrollments", requireAuth, requireRole("STUDENT"), async (r
       include: { course: { select: { id: true, title: true, slug: true, thumbnailUrl: true } } },
     });
 
-    const data = [];
-    for (const e of enrollments) {
-      const totalLessons = await prisma.lesson.count({ where: { module: { courseId: e.courseId } } });
-      const completedLessons = await prisma.lessonProgress.count({
-        where: { enrollmentId: e.id, status: "COMPLETED" },
-      });
-      data.push({
+    const ids = enrollments.map(function (e) { return e.id; });
+    const courseIds = enrollments.map(function (e) { return e.courseId; });
+    const lessonRows = await prisma.lesson.findMany({
+      where: { module: { courseId: { in: courseIds } } },
+      select: { module: { select: { courseId: true } } },
+    });
+    const lessonsPerCourse: Record<string, number> = {};
+    lessonRows.forEach(function (l) { lessonsPerCourse[l.module.courseId] = (lessonsPerCourse[l.module.courseId] || 0) + 1; });
+    const doneRows = await prisma.lessonProgress.groupBy({
+      by: ["enrollmentId"],
+      where: { enrollmentId: { in: ids }, status: "COMPLETED" },
+      _count: { _all: true },
+    });
+    const donePerEnrollment: Record<string, number> = {};
+    doneRows.forEach(function (r) { donePerEnrollment[r.enrollmentId] = r._count._all; });
+
+    const data = enrollments.map(function (e) {
+      return {
         enrollmentId: e.id,
         status: e.status,
         course: e.course,
-        totalLessons: totalLessons,
-        completedLessons: completedLessons,
+        totalLessons: lessonsPerCourse[e.courseId] || 0,
+        completedLessons: donePerEnrollment[e.id] || 0,
         completedAt: e.completedAt,
-      });
-    }
+      };
+    });
     res.json({ data: data });
   } catch (err) {
     next(err);
@@ -267,23 +278,33 @@ router.get("/courses/:id/roster", requireAuth, async (req: AuthedRequest, res, n
 
     const totalLessons = await prisma.lesson.count({ where: { module: { courseId: course.id } } });
 
-    const data = [];
-    for (const e of enrollments) {
-      const completedCount = await prisma.lessonProgress.count({ where: { enrollmentId: e.id, status: "COMPLETED" } });
-      const lastActivity = await prisma.lessonProgress.findFirst({
-        where: { enrollmentId: e.id, lastViewedAt: { not: null } },
-        orderBy: { lastViewedAt: "desc" },
-      });
-      data.push({
+    const ids = enrollments.map(function (e) { return e.id; });
+    const doneRows = await prisma.lessonProgress.groupBy({
+      by: ["enrollmentId"],
+      where: { enrollmentId: { in: ids }, status: "COMPLETED" },
+      _count: { _all: true },
+    });
+    const lastRows = await prisma.lessonProgress.groupBy({
+      by: ["enrollmentId"],
+      where: { enrollmentId: { in: ids } },
+      _max: { lastViewedAt: true },
+    });
+    const donePerEnrollment: Record<string, number> = {};
+    doneRows.forEach(function (r) { donePerEnrollment[r.enrollmentId] = r._count._all; });
+    const lastPerEnrollment: Record<string, Date | null> = {};
+    lastRows.forEach(function (r) { lastPerEnrollment[r.enrollmentId] = r._max.lastViewedAt; });
+
+    const data = enrollments.map(function (e) {
+      return {
         studentId: e.student.id,
         studentName: e.student.fullName,
         studentEmail: e.student.email,
         status: e.status,
-        progressPercent: percentComplete(completedCount, totalLessons),
-        lastActiveAt: lastActivity ? lastActivity.lastViewedAt : null,
+        progressPercent: percentComplete(donePerEnrollment[e.id] || 0, totalLessons),
+        lastActiveAt: lastPerEnrollment[e.id] || null,
         enrolledAt: e.enrolledAt,
-      });
-    }
+      };
+    });
     res.json({ data: data });
   } catch (err) {
     next(err);
