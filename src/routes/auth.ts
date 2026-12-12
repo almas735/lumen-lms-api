@@ -154,4 +154,17 @@ router.get("/me", requireAuth, (req: AuthedRequest, res) => {
   res.json({ user: req.user });
 });
 
+// Like /me, but a visitor who is not logged in gets a normal 200 answer instead of a 401.
+// The web app asks this on every page load, and a 401 there shows up as a red console error.
+router.get("/session", function (req: AuthedRequest, res, next) {
+  const canRefresh = Boolean(req.cookies && req.cookies.refresh_token);
+  requireAuth(req, res, function (err?: unknown) {
+    if (err) {
+      res.json({ user: null, canRefresh: canRefresh });
+      return;
+    }
+    res.json({ user: req.user });
+  }).catch(next);
+});
+
 export default router;
