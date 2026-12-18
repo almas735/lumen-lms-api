@@ -1,4 +1,5 @@
 import { Router } from "express";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../middleware/errorHandler";
@@ -216,7 +217,7 @@ router.patch("/lessons/:id", requireAuth, async (req: AuthedRequest, res, next) 
       });
       throw new AppError(400, "VALIDATION_ERROR", "Check the highlighted fields", details);
     }
-    const data: any = Object.assign({}, parsed.data);
+    const data: Prisma.LessonUncheckedUpdateInput = Object.assign({}, parsed.data);
     const updated = await prisma.lesson.update({ where: { id: lesson.id }, data: data });
     res.json({ lesson: updated });
   } catch (err) {

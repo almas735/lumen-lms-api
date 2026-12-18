@@ -1,4 +1,5 @@
 import { Router } from "express";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../middleware/errorHandler";
@@ -53,9 +54,9 @@ router.get("/courses", async (req, res, next) => {
     const search = String(req.query.search ?? "").trim();
     const level = req.query.level as string | undefined;
 
-    const where: any = { status: "PUBLISHED", deletedAt: null };
+    const where: Prisma.CourseWhereInput = { status: "PUBLISHED", deletedAt: null };
     if (level && ["BEGINNER", "INTERMEDIATE", "ADVANCED"].includes(level)) {
-      where.level = level;
+      where.level = level as "BEGINNER" | "INTERMEDIATE" | "ADVANCED";
     }
     if (search) {
       where.OR = [
@@ -82,9 +83,9 @@ router.get("/courses", async (req, res, next) => {
 router.get("/instructor/courses", requireAuth, requireRole("INSTRUCTOR"), async (req: AuthedRequest, res, next) => {
   try {
     const statusFilter = req.query.status as string | undefined;
-    const where: any = { instructorId: req.user!.id, deletedAt: null };
+    const where: Prisma.CourseWhereInput = { instructorId: req.user!.id, deletedAt: null };
     if (statusFilter && ["DRAFT", "PUBLISHED", "ARCHIVED"].includes(statusFilter)) {
-      where.status = statusFilter;
+      where.status = statusFilter as "DRAFT" | "PUBLISHED" | "ARCHIVED";
     }
     const courses = await prisma.course.findMany({
       where: where,
@@ -94,8 +95,8 @@ router.get("/instructor/courses", requireAuth, requireRole("INSTRUCTOR"), async 
         modules: { select: { _count: { select: { lessons: true } } } },
       },
     });
-    const data = courses.map(function (c: any) {
-      const lessonCount = c.modules.reduce(function (sum: number, m: any) { return sum + m._count.lessons; }, 0);
+    const data = courses.map(function (c) {
+      const lessonCount = c.modules.reduce(function (sum: number, m) { return sum + m._count.lessons; }, 0);
       return {
         id: c.id,
         title: c.title,
@@ -158,7 +159,7 @@ router.get("/courses/:slug", async (req, res, next) => {
           if (canManage({ id: payload.userId, role: payload.role }, course.instructorId)) {
             allowed = true;
           }
-        } catch (e) {
+        } catch {
           allowed = false;
         }
       }
@@ -182,7 +183,7 @@ router.patch("/courses/:id", requireAuth, async (req: AuthedRequest, res, next) 
       });
       throw new AppError(400, "VALIDATION_ERROR", "Check the highlighted fields", details);
     }
-    const data: any = Object.assign({}, parsed.data);
+    const data: Prisma.CourseUncheckedUpdateInput = Object.assign({}, parsed.data);
     if (parsed.data.title && parsed.data.title !== course.title && course.status === "DRAFT") {
       data.slug = await generateUniqueSlug(parsed.data.title);
     }
