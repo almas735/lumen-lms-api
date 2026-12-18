@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../middleware/errorHandler";
 import { requireAuth, requireRole, AuthedRequest } from "../middleware/auth";
@@ -10,7 +11,7 @@ const router = Router();
 router.get("/users", requireAuth, requireRole("ADMIN"), async (req, res, next) => {
   try {
     const search = String(req.query.search ?? "").trim();
-    const where: any = { deletedAt: null };
+    const where: Prisma.UserWhereInput = { deletedAt: null };
     if (search) {
       where.OR = [
         { fullName: { contains: search, mode: "insensitive" } },

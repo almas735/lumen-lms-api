@@ -55,7 +55,7 @@ describe("POST /api/auth/register", () => {
       role: "STUDENT",
     });
     expect(res.status).toBe(400);
-    const hasPasswordDetail = res.body.error.details.some(function (d: any) {
+    const hasPasswordDetail = res.body.error.details.some(function (d: { field: string; message: string }) {
       return d.field === "password";
     });
     expect(hasPasswordDetail).toBe(true);

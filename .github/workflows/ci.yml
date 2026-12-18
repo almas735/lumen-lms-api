@@ -41,6 +41,8 @@ jobs:
         run: pnpm exec prisma generate
       - name: Apply migrations to the test database
         run: pnpm exec prisma migrate deploy
+      - name: Lint
+        run: pnpm lint
       - name: Type check
         run: pnpm exec tsc --noEmit
       - name: Unit and API tests with coverage
