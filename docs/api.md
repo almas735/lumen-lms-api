@@ -32,6 +32,11 @@ No body. Reads refresh_token cookie, rotates it.
 - `200` - `{ user }`
 - `401` - not logged in
 
+### GET /api/auth/session
+Public. Like `/me`, but it never answers `401`, so the web app can ask who is logged in on every page load without a red error in the browser console. `/me` is unchanged.
+- `200` - `{ user }` when the caller is logged in
+- `200` - `{ user: null, canRefresh }` when the caller is not logged in, or the short-lived access token has expired. `canRefresh` is true when a refresh_token cookie is present, so the caller can call `POST /api/auth/refresh` once and ask again
+
 ## Courses
 
 ### GET /api/courses
@@ -93,3 +98,44 @@ Admin only. Soft delete.
 
 ### GET /api/health
 - `200` - `{ status: "ok" }`
+
+## Dashboard
+
+### GET /api/dashboard
+Any logged-in user. One call returns everything the dashboard page needs, shaped by the caller's role.
+- `401` - not logged in
+- `200` for a **student**:
+  - `role` (`"STUDENT"`) and `hasEnrollments` (false shows the first-time welcome state)
+  - `stats`: `coursesInProgress`, `coursesCompleted`, `lessonsLast7Days`, `quizzesPassed` (distinct quizzes passed)
+  - `continueLearning`: `{ courseTitle, courseSlug, lessonId, lessonTitle, completedLessons, totalLessons }` for the most recently active course, resumed at its first unfinished lesson, or `null`
+  - `activity`: seven `{ date, studied }` entries, one per UTC day, oldest first
+  - `recommendations`: up to three published courses the student is not enrolled in and does not teach (`id`, `title`, `slug`, `summary`, `level`), newest first
+  - `notifications`: the latest five, and `unreadCount`
+- `200` for an **instructor**:
+  - `role` (`"INSTRUCTOR"`)
+  - `stats`: `coursesPublished`, `totalStudents` (distinct students), `averageCompletion` (percent), `quizPassRate` (percent, or `null` when there are no attempts yet)
+  - `perCourse`: for each course `{ id, title, status, enrolledCount, averageProgress, completionCount }`
+  - `enrollmentsLast30Days`: thirty `{ date, count }` entries, oldest first
+  - `inactiveStudents`: up to twenty students with an active enrollment and no activity for 14 days or more, oldest first (`studentName`, `courseId`, `courseTitle`, `lastActiveAt`). The enrollment date counts as activity when a student has done nothing else
+  - `needsAttention`: draft courses with no lessons yet (`id`, `title`)
+- `200` for an **admin**: `{ role: "ADMIN", userCount }`
+
+## Notifications
+
+The server creates notifications; clients only read them. Types: `ENROLLMENT_CONFIRMED`, `QUIZ_PASSED`, `COURSE_COMPLETED` (to the student), `NEW_LESSON` (to every student enrolled in the course) and `NEW_STUDENT` (to the instructor). A failure to create a notification never breaks the action that caused it. All endpoints need a login (`401` otherwise) and only ever touch the caller's own notifications.
+
+### GET /api/notifications
+- `200` - `{ data, unreadCount }`, newest first, at most 30
+
+### GET /api/notifications/unread-count
+- `200` - `{ unreadCount }`
+
+### POST /api/notifications/read-all
+No body.
+- `200` - `{ updated }`, the number of notifications that were unread
+
+### POST /api/notifications/:id/read
+Marking an already-read notification again is harmless.
+- `200` - `{ notification }`
+- `400` - `INVALID_ID`
+- `404` - `NOT_FOUND`, also for a notification that belongs to someone else
