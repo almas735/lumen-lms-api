@@ -3,6 +3,7 @@ import { z } from "zod";
 import bcrypt from "bcrypt";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../middleware/errorHandler";
+import { createRateLimiter } from "../lib/rateLimit";
 import { signAccessToken, generateRefreshToken, hashRefreshToken } from "../lib/tokens";
 import { requireAuth, AuthedRequest } from "../middleware/auth";
 
@@ -30,23 +31,22 @@ function safeUser(u: { id: string; email: string; fullName: string; role: string
   return { id: u.id, email: u.email, fullName: u.fullName, role: u.role, avatarUrl: u.avatarUrl };
 }
 
-const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 const WINDOW_MS = 15 * 60 * 1000;
+const TOO_MANY = "TOO_MANY_ATTEMPTS";
+
+// Failed logins are counted per email address; sign-ups and refreshes are counted per client address.
+const loginLimiter = createRateLimiter({ windowMs: WINDOW_MS, max: 6, code: TOO_MANY, message: "Too many login attempts. Try again later." });
+const registerLimiter = createRateLimiter({ windowMs: WINDOW_MS, max: 60, code: TOO_MANY, message: "Too many sign-up attempts. Try again later." });
+const refreshLimiter = createRateLimiter({ windowMs: WINDOW_MS, max: 120, code: TOO_MANY, message: "Too many refresh attempts. Try again later." });
 
 function checkLoginRateLimit(email: string) {
-  const now = Date.now();
-  const entry = loginAttempts.get(email);
-  if (!entry || entry.resetAt < now) return;
-  if (entry.count >= 6) throw new AppError(429, "TOO_MANY_ATTEMPTS", "Too many login attempts. Try again later.");
+  loginLimiter.check(email);
 }
 function recordFailedLogin(email: string) {
-  const now = Date.now();
-  const entry = loginAttempts.get(email) ?? { count: 0, resetAt: now + WINDOW_MS };
-  entry.count += 1;
-  loginAttempts.set(email, entry);
+  loginLimiter.record(email);
 }
 function clearLoginAttempts(email: string) {
-  loginAttempts.delete(email);
+  loginLimiter.clear(email);
 }
 
 const registerSchema = z.object({
@@ -61,6 +61,7 @@ const registerSchema = z.object({
 
 router.post("/register", async (req, res, next) => {
   try {
+    registerLimiter.attempt(req.ip || "unknown");
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       throw new AppError(400, "VALIDATION_ERROR", "Check the highlighted fields",
@@ -114,6 +115,7 @@ router.post("/login", async (req, res, next) => {
 
 router.post("/refresh", async (req, res, next) => {
   try {
+    refreshLimiter.attempt(req.ip || "unknown");
     const rawToken = req.cookies?.refresh_token;
     if (!rawToken) throw new AppError(401, "UNAUTHENTICATED", "Not logged in");
 
